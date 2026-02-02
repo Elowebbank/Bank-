@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Demo Educational Banking App - Panama Bank</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f4f4f4;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        form {
+            display: flex;
+            flex-direction: column;
+        }
+        input, button {
+            margin: 10px 0;
+            padding: 10px;
+            font-size: 16px;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        .hidden {
+            display: none;
+        }
+        .dashboard {
+            margin-top: 20px;
+        }
+        .profile-img {
+            width: 150px;
+            height: 150px;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background-color: #f2f2f2;
+        }
+        .error {
+            color: red;
+        }
+        .success {
+            color: green;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Panama Bank - Demo Educational Online Banking</h1>
+        <p>This is a demo app emulating a basic online banking interface. All amounts are in US Dollars ($). Accounts are based in Panama for educational purposes.</p>
+        
+        <!-- Login Form -->
+        <div id="login-section">
+            <h2>Login</h2>
+            <form id="login-form">
+                <input type="email" id="login-email" placeholder="Email" required>
+                <input type="password" id="login-password" placeholder="Password" required>
+                <button type="submit">Login</button>
+            </form>
+            <p>Don't have an account? <a href="#" id="show-register">Register here</a></p>
+            <div id="login-message" class="error"></div>
+        </div>
+        
+        <!-- Register Form -->
+        <div id="register-section" class="hidden">
+            <h2>Create New Account</h2>
+            <form id="register-form">
+                <input type="text" id="reg-name" placeholder="Full Name" required>
+                <input type="email" id="reg-email" placeholder="Email" required>
+                <input type="password" id="reg-password" placeholder="Password" required>
+                <input type="text" id="reg-id" placeholder="ID Number" required>
+                <input type="file" id="reg-passport" accept="image/*" required>
+                <button type="submit">Register</button>
+            </form>
+            <p>Already have an account? <a href="#" id="show-login">Login here</a></p>
+            <div id="register-message" class="error"></div>
+        </div>
+        
+        <!-- Dashboard -->
+        <div id="dashboard" class="hidden">
+            <h2>Welcome, <span id="user-name"></span></h2>
+            <img id="user-photo" class="profile-img" alt="User Photo">
+            <p>ID: <span id="user-id"></span></p>
+            <p>Account Balance: $<span id="user-balance">0.00</span></p>
+            <h3>Transaction History</h3>
+            <table id="transactions-table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Amount ($)</th>
+                        <th>Description</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+            <button id="logout">Logout</button>
+            <div id="dashboard-message" class="success"></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+        // ────────────────────────────────────────────────
+        // YOUR SUPABASE CREDENTIALS (inserted here)
+        const SUPABASE_URL = 'https://sdefqninxwqsximgmgca.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_-8j-Gt4OiJFWcL2R2bhJsw_Siznvz52';
+        // ────────────────────────────────────────────────
+
+        const { createClient } = supabase;
+        const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        // Helper to format date
+        function formatDate(dateStr) {
+            const date = new Date(dateStr);
+            return date.toLocaleString('en-US', { 
+                year: 'numeric', month: 'short', day: 'numeric',
+                hour: '2-digit', minute: '2-digit', hour12: true 
+            });
+        }
+
+        // Show/Hide sections
+        document.getElementById('show-register').addEventListener('click', (e) => {
+            e.preventDefault();
+            document.getElementById('login-section').classList.add('hidden');
+            document.getElementById('register-section').classList.remove('hidden');
+        });
+
+        document.getElementById('show-login').addEventListener('click', (e) => {
+            e.preventDefault();
+            document.getElementById('register-section').classList.add('hidden');
+            document.getElementById('login-section').classList.remove('hidden');
+        });
+
+        // Register Form Submit
+        document.getElementById('register-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = document.getElementById('reg-name').value.trim();
+            const email = document.getElementById('reg-email').value.trim();
+            const password = document.getElementById('reg-password').value;
+            const idNum = document.getElementById('reg-id').value.trim();
+            const passportFile = document.getElementById('reg-passport').files[0];
+
+            if (!passportFile) {
+                showMessage('register-message', 'Please select a passport photo.', 'error');
+                return;
+            }
+
+            try {
+                // 1. Sign up
+                const { data: { user }, error: signupError } = await supabase.auth.signUp({
+                    email,
+                    password,
+                    options: { data: { full_name: name } }
+                });
+                if (signupError) throw signupError;
+                if (!user) throw new Error('No user returned after signup');
+
+                // 2. Insert profile
+                const { error: profileError } = await supabase
+                    .from('profiles')
+                    .insert({
+                        user_id: user.id,
+                        name,
+                        id_text: idNum,
+                        balance: 0.00
+                    });
+                if (profileError) throw profileError;
+
+                // 3. Upload passport photo
+                const fileExt = passportFile.name.split('.').pop();
+                const fileName = `\( {user.id}_ \){Date.now()}.${fileExt}`;
+                const filePath = `\( {user.id}/ \){fileName}`;
+
+                const { error: uploadError } = await supabase.storage
+                    .from('passports')
+                    .upload(filePath, passportFile, {
+                        cacheControl: '3600',
+                        upsert: false
+                    });
+                if (uploadError) throw uploadError;
+
+                // 4. Save path to profile
+                const { error: updateError } = await supabase
+                    .from('profiles')
+                    .update({ passport_path: filePath })
+                    .eq('user_id', user.id);
+                if (updateError) throw updateError;
+
+                showMessage('register-message', 'Account created successfully! You can now log in.', 'success');
+                setTimeout(() => {
+                    document.getElementById('register-section').classList.add('hidden');
+                    document.getElementById('login-section').classList.remove('hidden');
+                }, 2000);
+            } catch (error) {
+                showMessage('register-message', error.message || 'Registration failed.', 'error');
+            }
+        });
+
+        // Login Form Submit
+        document.getElementById('login-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value.trim();
+            const password = document.getElementById('login-password').value;
+
+            try {
+                const { data: { user }, error } = await supabase.auth.signInWithPassword({
+                    email,
+                    password
+                });
+                if (error) throw error;
+                if (!user) throw new Error('Login failed – no user returned');
+
+                // Demo "email sent" notification
+                console.log(`[DEMO] Access notification email sent to ${email} at ${new Date().toLocaleString()}`);
+                alert('Demo: Access notification sent to your email.');
+
+                await loadDashboard(user.id);
+
+                document.getElementById('login-section').classList.add('hidden');
+                document.getElementById('register-section').classList.add('hidden');
+                document.getElementById('dashboard').classList.remove('hidden');
+            } catch (error) {
+                showMessage('login-message', error.message || 'Login failed.', 'error');
+            }
+        });
+
+        async function loadDashboard(userId) {
+            try {
+                // Get profile
+                const { data: profile, error: pErr } = await supabase
+                    .from('profiles')
+                    .select('*')
+                    .eq('user_id', userId)
+                    .single();
+                if (pErr) throw pErr;
+                if (!profile) throw new Error('Profile not found');
+
+                document.getElementById('user-name').textContent = profile.name || 'User';
+                document.getElementById('user-id').textContent = profile.id_text || '—';
+                document.getElementById('user-balance').textContent = Number(profile.balance || 0).toFixed(2);
+
+                // Load photo
+                if (profile.passport_path) {
+                    const { data } = supabase.storage
+                        .from('passports')
+                        .getPublicUrl(profile.passport_path);
+                    document.getElementById('user-photo').src = data.publicUrl;
+                    document.getElementById('user-photo').alt = `${profile.name}'s photo`;
+                }
+
+                // Load transactions – newest first
+                const { data: txs, error: txErr } = await supabase
+                    .from('transactions')
+                    .select('created_at, amount, description')
+                    .eq('user_id', userId)
+                    .order('created_at', { ascending: false });
+                if (txErr) throw txErr;
+
+                const tbody = document.querySelector('#transactions-table tbody');
+                tbody.innerHTML = '';
+
+                if (txs.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;">No transactions yet</td></tr>';
+                    return;
+                }
+
+                txs.forEach(tx => {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td>${formatDate(tx.created_at)}</td>
+                        <td style="color: ${tx.amount >= 0 ? '#2e7d32' : '#d32f2f'}">
+                            \( {tx.amount >= 0 ? '+' : ''} \){Number(tx.amount).toFixed(2)}
+                        </td>
+                        <td>${tx.description || '—'}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            } catch (err) {
+                showMessage('dashboard-message', 'Error loading dashboard: ' + err.message, 'error');
+            }
+        }
+
+        function showMessage(elementId, text, type = 'error') {
+            const el = document.getElementById(elementId);
+            el.textContent = text;
+            el.className = type; // 'error' or 'success'
+        }
+
+        // Logout
+        document.getElementById('logout').addEventListener('click', async () => {
+            await supabase.auth.signOut();
+            document.getElementById('dashboard').classList.add('hidden');
+            document.getElementById('login-section').classList.remove('hidden');
+            document.getElementById('user-photo').src = '';
+        });
+    </script>
+</body>
+</html>
